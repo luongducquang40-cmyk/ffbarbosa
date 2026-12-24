@@ -1,0 +1,524 @@
+#!/bin/bash
+set -e
+
+cat > Makefile <<'EOF'
+TARGET := iphone:clang:latest:15.0
+ARCHS := arm64
+INSTALL_TARGET_PROCESSES := Barbosa
+
+include $(THEOS)/makefiles/common.mk
+
+TWEAK_NAME := ffbarbosa
+ffbarbosa_FILES := Tweak.xm FFIL2CPP.mm FFConfig.mm FFBarbosa.mm FFAim.mm FFESP.mm FFMenu.mm
+ffbarbosa_CFLAGS := -fobjc-arc -std=c++17 -I.
+ffbarbosa_LDFLAGS := -undefined dynamic_lookup
+ffbarbosa_FRAMEWORKS := Foundation UIKit CoreGraphics QuartzCore
+
+include $(THEOS_MAKE_PATH)/tweak.mk
+EOF
+
+cat > control <<'EOF'
+Package: com.ffbarbosa.menu
+Name: ffbarbosa
+Version: 1.0
+Architecture: iphoneos-arm
+Description: FF Barbosa menu
+Maintainer: he
+Author: he
+Section: Tweaks
+EOF
+
+cat > FFIL2CPP.h <<'EOF'
+#pragma once
+#include <cstdint>
+#include <cstddef>
+
+struct Il2CppDomain;
+struct Il2CppAssembly;
+struct Il2CppImage;
+struct Il2CppClass;
+struct Il2CppField;
+struct Il2CppMethod;
+struct Il2CppType;
+struct Il2CppObject;
+
+extern "C" {
+    Il2CppDomain* il2cpp_domain_get();
+    const Il2CppAssembly* const* il2cpp_domain_get_assemblies(const Il2CppDomain*, size_t*);
+    Il2CppImage* il2cpp_assembly_get_image(const Il2CppAssembly*);
+    const char* il2cpp_image_get_name(Il2CppImage*);
+    size_t il2cpp_image_get_class_count(Il2CppImage*);
+    Il2CppClass* il2cpp_image_get_class(Il2CppImage*, size_t);
+    const char* il2cpp_class_get_name(Il2CppClass*);
+    const char* il2cpp_class_get_namespace(Il2CppClass*);
+    const Il2CppField* il2cpp_class_get_fields(Il2CppClass*, void**);
+    const char* il2cpp_field_get_name(const Il2CppField*);
+    size_t il2cpp_field_get_offset(const Il2CppField*);
+    const Il2CppType* il2cpp_field_get_type(const Il2CppField*);
+    const Il2CppMethod* il2cpp_class_get_methods(Il2CppClass*, void**);
+    const char* il2cpp_method_get_name(const Il2CppMethod*);
+    uint32_t il2cpp_method_get_param_count(const Il2CppMethod*);
+    const Il2CppType* il2cpp_method_get_return_type(const Il2CppMethod*);
+    const char* il2cpp_type_get_name(const Il2CppType*);
+    Il2CppClass* il2cpp_class_from_name(Il2CppImage*, const char*, const char*);
+    const Il2CppField* il2cpp_class_get_field_from_name(Il2CppClass*, const char*);
+    const Il2CppMethod* il2cpp_class_get_method_from_name(Il2CppClass*, const char*, int);
+    Il2CppObject* il2cpp_runtime_invoke(const Il2CppMethod*, void*, void**, Il2CppObject**);
+    Il2CppClass* il2cpp_class_get_parent(Il2CppClass*);
+    const Il2CppType* il2cpp_class_get_type(Il2CppClass*);
+    Il2CppObject* il2cpp_object_new(Il2CppClass*);
+    Il2CppClass* il2cpp_class_from_type(const Il2CppType*);
+    void* il2cpp_object_unbox(Il2CppObject*);
+    Il2CppObject* il2cpp_value_box(Il2CppClass*, void*);
+}
+
+uintptr_t FFUnityBase(void);
+bool FFIL2CPPReady(void);
+Il2CppClass* FFClass(const char *ns, const char *name);
+size_t FFFieldOffset(Il2CppClass *klass, const char *field);
+EOF
+
+cat > FFIL2CPP.mm <<'EOF'
+#import "FFIL2CPP.h"
+#import <mach-o/dyld.h>
+#import <Foundation/Foundation.h>
+#import <dlfcn.h>
+#include <string.h>
+
+static uintptr_t g_unityBase = 0;
+
+uintptr_t FFUnityBase(void) {
+    if (g_unityBase) return g_unityBase;
+    for (uint32_t i = 0; i < _dyld_image_count(); i++) {
+        const char *name = _dyld_get_image_name(i);
+        if (name && strstr(name, "UnityFramework")) {
+            g_unityBase = (uintptr_t)_dyld_get_image_header(i);
+            return g_unityBase;
+        }
+    }
+    g_unityBase = (uintptr_t)_dyld_get_image_header(0);
+    return g_unityBase;
+}
+
+bool FFIL2CPPReady(void) {
+    return il2cpp_domain_get != NULL && FFUnityBase() != 0;
+}
+
+Il2CppClass* FFClass(const char *ns, const char *name) {
+    const Il2CppAssembly *const *assemblies =
+        il2cpp_domain_get_assemblies(il2cpp_domain_get(), NULL);
+    if (!assemblies) return NULL;
+    for (size_t i = 0; assemblies[i]; i++) {
+        Il2CppImage *img = il2cpp_assembly_get_image(assemblies[i]);
+        Il2CppClass *k = il2cpp_class_from_name(img, ns, name);
+        if (k) return k;
+    }
+    return NULL;
+}
+
+size_t FFFieldOffset(Il2CppClass *klass, const char *field) {
+    if (!klass) return 0;
+    const Il2CppField *f = il2cpp_class_get_field_from_name(klass, field);
+    return f ? il2cpp_field_get_offset(f) : 0;
+}
+EOF
+
+cat > FFConfig.h <<'EOF'
+#pragma once
+#import <Foundation/Foundation.h>
+
+@interface FFConfig : NSObject
++ (instancetype)shared;
+@property (nonatomic) BOOL aimEnabled;
+@property (nonatomic) BOOL espEnabled;
+@end
+EOF
+
+cat > FFConfig.mm <<'EOF'
+#import "FFConfig.h"
+
+static FFConfig *_inst;
+@implementation FFConfig
++ (instancetype)shared {
+    if (!_inst) _inst = [self new];
+    return _inst;
+}
+@end
+EOF
+
+cat > FFBarbosa.h <<'EOF'
+#pragma once
+#include <cstdint>
+
+void FFBarbosaInit(void);
+uintptr_t FFBarbosaCurrentMatch(void);
+uintptr_t FFBarbosaLocalPlayer(void);
+void FFBarbosaGetPlayers(uintptr_t *out, int *count, int max);
+int FFBarbosaGetHP(uintptr_t player);
+int FFBarbosaGetMaxHP(uintptr_t player);
+uintptr_t FFBarbosaTransform(uintptr_t entity);
+void FFBarbosaGetPos(uintptr_t entity, float out[3]);
+uintptr_t FFBarbosaMainCamera(uintptr_t localPlayer);
+EOF
+
+cat > FFBarbosa.mm <<'EOF'
+#import "FFBarbosa.h"
+#import "FFIL2CPP.h"
+#import <Foundation/Foundation.h>
+
+static Il2CppClass *g_playerCls;
+static Il2CppClass *g_gameFacadeCls;
+static const Il2CppMethod *g_getLocalPlayer;
+static const Il2CppMethod *g_currentMatch;
+static const Il2CppMethod *g_getCurHP;
+static const Il2CppMethod *g_getMaxHP;
+
+void FFBarbosaInit(void) {
+    @autoreleasepool {
+        g_playerCls = FFClass("COW.GamePlay", "Player");
+        if (!g_playerCls) g_playerCls = FFClass("", "Player");
+        g_gameFacadeCls = FFClass("", "GameFacade");
+        if (g_playerCls) {
+            g_getLocalPlayer = il2cpp_class_get_method_from_name(g_playerCls, "CurrentLocalPlayer", 0);
+            g_getCurHP = il2cpp_class_get_method_from_name(g_playerCls, "get_CurHP", 0);
+            g_getMaxHP = il2cpp_class_get_method_from_name(g_playerCls, "get_MaxHP", 0);
+        }
+        if (g_gameFacadeCls)
+            g_currentMatch = il2cpp_class_get_method_from_name(g_gameFacadeCls, "CurrentMatch", 0);
+        NSLog(@"[ffmenu] init player=%p local=%p match=%p hp=%p/%p",
+              g_playerCls, g_getLocalPlayer, g_currentMatch, g_getCurHP, g_getMaxHP);
+    }
+}
+
+uintptr_t FFBarbosaLocalPlayer(void) {
+    if (!g_getLocalPlayer) return 0;
+    return (uintptr_t)il2cpp_runtime_invoke(g_getLocalPlayer, NULL, NULL, NULL);
+}
+
+uintptr_t FFBarbosaCurrentMatch(void) {
+    if (!g_currentMatch) return 0;
+    return (uintptr_t)il2cpp_runtime_invoke(g_currentMatch, NULL, NULL, NULL);
+}
+
+static void collectList(uintptr_t listObj, uintptr_t *out, int *count, int max) {
+    if (!listObj || *count >= max) return;
+    uintptr_t items = *(uintptr_t *)(listObj + 0x10);
+    int size = *(int *)(listObj + 0x18);
+    if (!items || size <= 0) return;
+    uintptr_t *data = (uintptr_t *)(items + 0x20);
+    for (int i = 0; i < size && *count < max; i++) {
+        if (data[i]) out[(*count)++] = data[i];
+    }
+}
+
+void FFBarbosaGetPlayers(uintptr_t *out, int *count, int max) {
+    *count = 0;
+    uintptr_t match = FFBarbosaCurrentMatch();
+    if (!match) return;
+    collectList(*(uintptr_t *)(match + 0x158), out, count, max);
+    if (*count < max)
+        collectList(*(uintptr_t *)(match + 0x160), out, count, max);
+}
+
+int FFBarbosaGetHP(uintptr_t player) {
+    if (!player || !g_getCurHP) return 0;
+    Il2CppObject *r = il2cpp_runtime_invoke(g_getCurHP, (void*)player, NULL, NULL);
+    if (!r) return 0;
+    int *v = (int*)il2cpp_object_unbox(r);
+    return v ? *v : 0;
+}
+
+int FFBarbosaGetMaxHP(uintptr_t player) {
+    if (!player || !g_getMaxHP) return 100;
+    Il2CppObject *r = il2cpp_runtime_invoke(g_getMaxHP, (void*)player, NULL, NULL);
+    if (!r) return 100;
+    int *v = (int*)il2cpp_object_unbox(r);
+    int val = v ? *v : 0;
+    return val > 0 ? val : 100;
+}
+
+uintptr_t FFBarbosaTransform(uintptr_t entity) {
+    if (!entity) return 0;
+    return *(uintptr_t *)(entity + 0x58);
+}
+
+void FFBarbosaGetPos(uintptr_t entity, float out[3]) {
+    out[0]=out[1]=out[2]=0;
+    uintptr_t tr = FFBarbosaTransform(entity);
+    if (!tr) return;
+    Il2CppClass *trCls = FFClass("UnityEngine", "Transform");
+    if (!trCls) return;
+    const Il2CppMethod *getPos = il2cpp_class_get_method_from_name(trCls, "get_position", 0);
+    if (!getPos) return;
+    Il2CppObject *o = il2cpp_runtime_invoke(getPos, (void*)tr, NULL, NULL);
+    if (o) {
+        float *v = (float*)il2cpp_object_unbox(o);
+        out[0]=v[0]; out[1]=v[1]; out[2]=v[2];
+    }
+}
+
+uintptr_t FFBarbosaMainCamera(uintptr_t localPlayer) {
+    if (!localPlayer) return 0;
+    return *(uintptr_t *)(localPlayer + 0x3E8);
+}
+EOF
+
+cat > FFAim.h <<'EOF'
+#pragma once
+void FFAimTick(void);
+EOF
+
+cat > FFAim.mm <<'EOF'
+#import "FFAim.h"
+#import "FFBarbosa.h"
+#import "FFConfig.h"
+#import "FFIL2CPP.h"
+#import <Foundation/Foundation.h>
+#import <math.h>
+
+static const Il2CppMethod *g_getPos;
+
+static void ensureMethods(void) {
+    if (g_getPos) return;
+    Il2CppClass *trCls = FFClass("UnityEngine", "Transform");
+    if (!trCls) return;
+    g_getPos = il2cpp_class_get_method_from_name(trCls, "get_position", 0);
+}
+
+void FFAimTick(void) {
+    if (![FFConfig shared].aimEnabled) return;
+    ensureMethods();
+    uintptr_t local = FFBarbosaLocalPlayer();
+    if (!local) return;
+    uintptr_t camTr = FFBarbosaMainCamera(local);
+    if (!camTr) return;
+
+    uintptr_t players[128]; int count = 0;
+    FFBarbosaGetPlayers(players, &count, 128);
+
+    float bestDist = 1e9f; uintptr_t best = 0;
+    float camPos[3] = {0,0,0};
+    if (g_getPos) {
+        Il2CppObject *pv = il2cpp_runtime_invoke(g_getPos, (void*)camTr, NULL, NULL);
+        if (pv) {
+            float *cp = (float*)il2cpp_object_unbox(pv);
+            camPos[0]=cp[0]; camPos[1]=cp[1]; camPos[2]=cp[2];
+        }
+    }
+    for (int i = 0; i < count; i++) {
+        uintptr_t p = players[i];
+        if (p == local) continue;
+        if (FFBarbosaGetHP(p) <= 0) continue;
+        float pos[3]; FFBarbosaGetPos(p, pos);
+        float dx = pos[0]-camPos[0], dy = pos[1]-camPos[1], dz = pos[2]-camPos[2];
+        float d = dx*dx + dy*dy + dz*dz;
+        if (d < bestDist) { bestDist = d; best = p; }
+    }
+    if (!best) return;
+    float epos[3]; FFBarbosaGetPos(best, epos);
+    float dx = epos[0]-camPos[0], dy = epos[1]-camPos[1], dz = epos[2]-camPos[2];
+    float yaw = atan2f(dx, dz) * 180.0f / M_PI;
+    float pitch = -atan2f(dy, sqrtf(dx*dx+dz*dz)) * 180.0f / M_PI;
+    static int tick = 0;
+    if ((tick++ % 30) == 0)
+        NSLog(@"[ffmenu] aim target=0x%lx yaw=%.1f pitch=%.1f dist=%.1f",
+              (unsigned long)best, yaw, pitch, sqrtf(bestDist));
+}
+EOF
+
+cat > FFESP.h <<'EOF'
+#pragma once
+void FFESPTick(void);
+EOF
+
+cat > FFESP.mm <<'EOF'
+#import "FFESP.h"
+#import "FFBarbosa.h"
+#import "FFConfig.h"
+#import "FFIL2CPP.h"
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <math.h>
+
+@interface FFESPView : UIView
+@end
+
+@implementation FFESPView
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx) return;
+    uintptr_t local = FFBarbosaLocalPlayer();
+    if (!local) return;
+    uintptr_t camTr = FFBarbosaMainCamera(local);
+    if (!camTr) return;
+
+    Il2CppClass *trCls = FFClass("UnityEngine", "Transform");
+    const Il2CppMethod *getPos = il2cpp_class_get_method_from_name(trCls, "get_position", 0);
+    const Il2CppMethod *getFwd = il2cpp_class_get_method_from_name(trCls, "get_forward", 0);
+    if (!getPos || !getFwd) return;
+    Il2CppObject *pv = il2cpp_runtime_invoke(getPos, (void*)camTr, NULL, NULL);
+    Il2CppObject *fv = il2cpp_runtime_invoke(getFwd, (void*)camTr, NULL, NULL);
+    if (!pv || !fv) return;
+    float *cp = (float*)il2cpp_object_unbox(pv);
+    float *cf = (float*)il2cpp_object_unbox(fv);
+
+    uintptr_t players[128]; int count = 0;
+    FFBarbosaGetPlayers(players, &count, 128);
+    float W = rect.size.width, H = rect.size.height;
+    float fov = 90.0f * M_PI / 180.0f;
+    float focal = (H / 2.0f) / tanf(fov / 2.0f);
+
+    CGContextSetLineWidth(ctx, 1.5);
+    for (int i = 0; i < count; i++) {
+        uintptr_t p = players[i];
+        if (p == local) continue;
+        int hp = FFBarbosaGetHP(p);
+        int maxhp = FFBarbosaGetMaxHP(p);
+        if (hp <= 0) continue;
+        float pos[3]; FFBarbosaGetPos(p, pos);
+        float dx = pos[0] - cp[0], dy = pos[1] - cp[1], dz = pos[2] - cp[2];
+        float right[3] = { cf[2], 0, -cf[0] };
+        float rlen = sqrtf(right[0]*right[0] + right[2]*right[2]);
+        if (rlen < 1e-4f) continue;
+        right[0] /= rlen; right[2] /= rlen;
+        float up[3] = { cf[1]*right[2]-cf[2]*right[1],
+                        cf[2]*right[0]-cf[0]*right[2],
+                        cf[0]*right[1]-cf[1]*right[0] };
+        float camDist = dx*cf[0] + dy*cf[1] + dz*cf[2];
+        if (camDist <= 0.1f) continue;
+        float x = dx*right[0] + dy*right[1] + dz*right[2];
+        float y = dx*up[0] + dy*up[1] + dz*up[2];
+        float sx = W/2 + (x / camDist) * focal;
+        float sy = H/2 - (y / camDist) * focal;
+        float boxH = (2.0f / camDist) * focal;
+        float boxW = boxH * 0.5f;
+
+        CGContextSetStrokeColorWithColor(ctx, [UIColor redColor].CGColor);
+        CGContextStrokeRect(ctx, CGRectMake(sx - boxW/2, sy - boxH, boxW, boxH));
+        float hpRatio = (float)hp / (float)maxhp;
+        CGContextSetFillColorWithColor(ctx, [UIColor greenColor].CGColor);
+        CGContextFillRect(ctx, CGRectMake(sx - boxW/2 - 4, sy - boxH*(1-hpRatio), 2, boxH*hpRatio));
+    }
+}
+@end
+
+static UIWindow *g_espWin;
+void FFESPTick(void) {
+    if (!g_espWin) {
+        dispatch_async(dispatch_get_main_queue(), ^{
+            UIWindowScene *scene = (id)[[UIApplication sharedApplication].connectedScenes anyObject];
+            g_espWin = [[UIWindow alloc] initWithWindowScene:scene];
+            g_espWin.windowLevel = UIWindowLevelAlert + 1;
+            g_espWin.userInteractionEnabled = NO;
+            g_espWin.backgroundColor = [UIColor clearColor];
+            g_espWin.rootViewController = [UIViewController new];
+            g_espWin.rootViewController.view = [FFESPView new];
+            g_espWin.hidden = YES;
+        });
+    }
+    if (![FFConfig shared].espEnabled) { g_espWin.hidden = YES; return; }
+    g_espWin.hidden = NO;
+    [g_espWin.rootViewController.view setNeedsDisplay];
+}
+EOF
+
+cat > FFMenu.h <<'EOF'
+#pragma once
+void FFShowMenu(void);
+EOF
+
+cat > FFMenu.mm <<'EOF'
+#import "FFMenu.h"
+#import "FFConfig.h"
+#import <UIKit/UIKit.h>
+
+@interface FFMenuVC : UIViewController
+@end
+@implementation FFMenuVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.65];
+    UIStackView *st = [[UIStackView alloc] initWithFrame:CGRectInset(self.view.bounds, 24, 60)];
+    st.axis = UILayoutConstraintAxisVertical;
+    st.spacing = 14;
+    [self.view addSubview:st];
+
+    UILabel *t = [UILabel new];
+    t.text = @"FF Menu";
+    t.textColor = [UIColor whiteColor];
+    t.font = [UIFont boldSystemFontOfSize:24];
+    [st addArrangedSubview:t];
+
+    [st addArrangedSubview:[self row:@"ESP" value:[FFConfig shared].espEnabled action:@selector(toggleESP:)]];
+    [st addArrangedSubview:[self row:@"Aimbot" value:[FFConfig shared].aimEnabled action:@selector(toggleAim:)]];
+
+    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    [close setTitle:@"Đóng" forState:UIControlStateNormal];
+    [close addTarget:self action:@selector(closeTap) forControlEvents:UIControlEventTouchUpInside];
+    [st addArrangedSubview:close];
+}
+
+- (UIStackView*)row:(NSString*)label value:(BOOL)on action:(SEL)sel {
+    UIStackView *r = [[UIStackView alloc] init];
+    r.axis = UILayoutConstraintAxisHorizontal;
+    r.spacing = 12;
+    UILabel *l = [UILabel new];
+    l.text = label;
+    l.textColor = [UIColor whiteColor];
+    UISwitch *s = [UISwitch new];
+    s.on = on;
+    [s addTarget:self action:sel forControlEvents:UIControlEventValueChanged];
+    [r addArrangedSubview:l];
+    [r addArrangedSubview:s];
+    return r;
+}
+- (void)toggleESP:(UISwitch*)s { [FFConfig shared].espEnabled = s.on; }
+- (void)toggleAim:(UISwitch*)s { [FFConfig shared].aimEnabled = s.on; }
+- (void)closeTap { [self dismissViewControllerAnimated:YES completion:nil]; }
+@end
+
+void FFShowMenu(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        UIWindowScene *scene = (id)[[UIApplication sharedApplication].connectedScenes anyObject];
+        UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+        w.windowLevel = UIWindowLevelAlert + 2;
+        FFMenuVC *vc = [FFMenuVC new];
+        vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
+        w.rootViewController = vc;
+        w.hidden = NO;
+        [[UIApplication sharedApplication].keyWindow.rootViewController
+            presentViewController:vc animated:NO completion:nil];
+    });
+}
+EOF
+
+cat > Tweak.xm <<'EOF'
+#import "FFBarbosa.h"
+#import "FFESP.h"
+#import "FFAim.h"
+#import "FFMenu.h"
+#import "FFIL2CPP.h"
+#import <Foundation/Foundation.h>
+#import <substrate.h>
+
+static void boot(void) {
+    for (int i = 0; i < 120 && !FFIL2CPPReady(); i++) usleep(250000);
+    if (!FFIL2CPPReady()) {
+        NSLog(@"[ffmenu] IL2CPP not ready");
+        return;
+    }
+    FFBarbosaInit();
+    FFShowMenu();
+    dispatch_async(dispatch_get_global_queue(0, 0), ^{
+        while (1) {
+            @autoreleasepool { FFAimTick(); FFESPTick(); }
+            usleep(16666);
+        }
+    });
+}
+
+%ctor {
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4*NSEC_PER_SEC),
+        dispatch_get_main_queue(), ^{ boot(); });
+}
+EOF
