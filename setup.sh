@@ -10,7 +10,7 @@ include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME := ffbarbosa
 ffbarbosa_FILES := Tweak.xm FFIL2CPP.mm FFConfig.mm FFBarbosa.mm FFAim.mm FFESP.mm FFMenu.mm
-ffbarbosa_CFLAGS := -fobjc-arc -std=c++17 -I.
+ffbarbosa_CFLAGS := -fobjc-arc -std=c++17 -I. -Wno-deprecated-declarations
 ffbarbosa_LDFLAGS := -undefined dynamic_lookup
 ffbarbosa_FRAMEWORKS := Foundation UIKit CoreGraphics QuartzCore
 
@@ -486,8 +486,12 @@ void FFShowMenu(void) {
         vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
         w.rootViewController = vc;
         w.hidden = NO;
-        [[UIApplication sharedApplication].keyWindow.rootViewController
-            presentViewController:vc animated:NO completion:nil];
+        UIWindow *keyWin = nil;
+        for (UIWindow *win in scene.windows) {
+            if (win.isKeyWindow) { keyWin = win; break; }
+        }
+        if (!keyWin) keyWin = scene.windows.firstObject;
+        [keyWin.rootViewController presentViewController:vc animated:NO completion:nil];
     });
 }
 EOF
