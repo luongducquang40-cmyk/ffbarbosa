@@ -96,12 +96,12 @@ uintptr_t FFUnityBase(void) {
             return g_unityBase;
         }
     }
-    g_unityBase = (uintptr_t)_dyld_get_image_header(0);
-    return g_unityBase;
+    return 0;
 }
 
 bool FFIL2CPPReady(void) {
-    return FFUnityBase() != 0 && il2cpp_domain_get() != NULL;
+    if (FFUnityBase() == 0) return false;
+    return il2cpp_domain_get() != NULL;
 }
 
 Il2CppClass* FFClass(const char *ns, const char *name) {
@@ -403,18 +403,27 @@ cat > FFESP.mm <<'EOF'
 @end
 
 static UIWindow *g_espWin;
+static UIWindowScene *activeScene(void) {
+    for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
+        if ([s isKindOfClass:[UIWindowScene class]] &&
+            s.activationState == UISceneActivationStateForegroundActive) {
+            return (UIWindowScene *)s;
+        }
+    }
+    return nil;
+}
+
 void FFESPTick(void) {
     if (!g_espWin) {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            UIWindowScene *scene = (id)[[UIApplication sharedApplication].connectedScenes anyObject];
-            g_espWin = [[UIWindow alloc] initWithWindowScene:scene];
-            g_espWin.windowLevel = UIWindowLevelAlert + 1;
-            g_espWin.userInteractionEnabled = NO;
-            g_espWin.backgroundColor = [UIColor clearColor];
-            g_espWin.rootViewController = [UIViewController new];
-            g_espWin.rootViewController.view = [FFESPView new];
-            g_espWin.hidden = YES;
-        });
+        UIWindowScene *scene = activeScene();
+        if (!scene) return;
+        g_espWin = [[UIWindow alloc] initWithWindowScene:scene];
+        g_espWin.windowLevel = UIWindowLevelAlert + 1;
+        g_espWin.userInteractionEnabled = NO;
+        g_espWin.backgroundColor = [UIColor clearColor];
+        g_espWin.rootViewController = [UIViewController new];
+        g_espWin.rootViewController.view = [FFESPView new];
+        g_espWin.hidden = YES;
     }
     if (![FFConfig shared].espEnabled) { g_espWin.hidden = YES; return; }
     g_espWin.hidden = NO;
@@ -477,9 +486,26 @@ cat > FFMenu.mm <<'EOF'
 - (void)closeTap { [self dismissViewControllerAnimated:YES completion:nil]; }
 @end
 
+static UIWindowScene *menuScene(void) {
+    for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
+        if ([s isKindOfClass:[UIWindowScene class]] &&
+            s.activationState == UISceneActivationStateForegroundActive) {
+            return (UIWindowScene *)s;
+        }
+    }
+    return nil;
+}
+
+static int g_menuRetry = 0;
 void FFShowMenu(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        UIWindowScene *scene = (id)[[UIApplication sharedApplication].connectedScenes anyObject];
+        UIWindowScene *scene = menuScene();
+        if (!scene) {
+            if (g_menuRetry++ < 30)
+                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
+                               dispatch_get_main_queue(), ^{ FFShowMenu(); });
+            return;
+        }
         UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
         w.windowLevel = UIWindowLevelAlert + 2;
         FFMenuVC *vc = [FFMenuVC new];
@@ -491,6 +517,7 @@ void FFShowMenu(void) {
             if (win.isKeyWindow) { keyWin = win; break; }
         }
         if (!keyWin) keyWin = scene.windows.firstObject;
+        if (!keyWin || !keyWin.rootViewController) return;
         [keyWin.rootViewController presentViewController:vc animated:NO completion:nil];
     });
 }
@@ -506,16 +533,22 @@ cat > Tweak.xm <<'EOF'
 #import <substrate.h>
 
 static void boot(void) {
-    for (int i = 0; i < 120 && !FFIL2CPPReady(); i++) usleep(250000);
+    for (int i = 0; i < 240 && !FFIL2CPPReady(); i++) usleep(250000);
     if (!FFIL2CPPReady()) {
         NSLog(@"[ffmenu] IL2CPP not ready");
         return;
     }
+    usleep(1500000);
     FFBarbosaInit();
     FFShowMenu();
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [NSTimer scheduledTimerWithTimeInterval:1.0/60.0 repeats:YES block:^(NSTimer *t) {
+            FFESPTick();
+        }];
+    });
     dispatch_async(dispatch_get_global_queue(0, 0), ^{
         while (1) {
-            @autoreleasepool { FFAimTick(); FFESPTick(); }
+            @autoreleasepool { FFAimTick(); }
             usleep(16666);
         }
     });
