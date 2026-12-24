@@ -101,7 +101,7 @@ uintptr_t FFUnityBase(void) {
 }
 
 bool FFIL2CPPReady(void) {
-    return il2cpp_domain_get != NULL && FFUnityBase() != 0;
+    return FFUnityBase() != 0 && il2cpp_domain_get() != NULL;
 }
 
 Il2CppClass* FFClass(const char *ns, const char *name) {
