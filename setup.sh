@@ -271,7 +271,96 @@ EOF
 
 cat > FFAim.mm <<'EOF'
 #import "FFAim.h"
-void FFAimTick(void) {}
+#import "FFBarbosa.h"
+#import "FFConfig.h"
+#import "FFIL2CPP.h"
+#import <Foundation/Foundation.h>
+#import <math.h>
+
+static const Il2CppMethod *g_getPos;
+static const Il2CppMethod *g_getFwd;
+static const Il2CppMethod *g_getEuler;
+static const Il2CppMethod *g_setEuler;
+static Il2CppClass *g_vec3Cls;
+static float g_curYaw = 0.0f;
+static float g_curPitch = 0.0f;
+static bool g_hasAngle = false;
+
+static void ensureMethods(void) {
+    if (g_getPos && g_getFwd && g_setEuler && g_vec3Cls) return;
+    Il2CppClass *trCls = FFClass("UnityEngine", "Transform");
+    if (!trCls) return;
+    g_getPos = il2cpp_class_get_method_from_name(trCls, "get_position", 0);
+    g_getFwd = il2cpp_class_get_method_from_name(trCls, "get_forward", 0);
+    g_getEuler = il2cpp_class_get_method_from_name(trCls, "get_eulerAngles", 0);
+    g_setEuler = il2cpp_class_get_method_from_name(trCls, "set_eulerAngles", 1);
+    g_vec3Cls = FFClass("UnityEngine", "Vector3");
+}
+
+static float lerpAngle(float a, float b, float t) {
+    float d = fmodf(b - a + 540.0f, 360.0f) - 180.0f;
+    return a + d * t;
+}
+
+void FFAimTick(void) {
+    if (![FFConfig shared].aimEnabled) return;
+    ensureMethods();
+    if (!g_getPos || !g_getFwd || !g_setEuler || !g_vec3Cls) return;
+    uintptr_t local = FFBarbosaLocalPlayer();
+    if (!local) return;
+    uintptr_t camTr = FFBarbosaMainCamera(local);
+    if (!camTr) return;
+
+    Il2CppObject *pv = il2cpp_runtime_invoke(g_getPos, (void*)camTr, NULL, NULL);
+    Il2CppObject *fv = il2cpp_runtime_invoke(g_getFwd, (void*)camTr, NULL, NULL);
+    if (!pv || !fv) return;
+    float *cp = (float*)il2cpp_object_unbox(pv);
+    float *cf = (float*)il2cpp_object_unbox(fv);
+    float camPos[3] = { cp[0], cp[1], cp[2] };
+    float camFwd[3] = { cf[0], cf[1], cf[2] };
+
+    uintptr_t players[128]; int count = 0;
+    FFBarbosaGetPlayers(players, &count, 128);
+
+    uintptr_t best = 0;
+    float bestDist = 1e9f, bestYaw = 0, bestPitch = 0;
+    for (int i = 0; i < count; i++) {
+        uintptr_t p = players[i];
+        if (p == local) continue;
+        if (FFBarbosaGetHP(p) <= 0) continue;
+        float pos[3]; FFBarbosaGetPos(p, pos);
+        float target[3] = { pos[0], pos[1] + 1.5f, pos[2] };
+        float dx = target[0] - camPos[0];
+        float dy = target[1] - camPos[1];
+        float dz = target[2] - camPos[2];
+        float dist = sqrtf(dx*dx + dy*dy + dz*dz);
+        if (dist < 1.0f) continue;
+        float dir[3] = { dx/dist, dy/dist, dz/dist };
+        float dot = dir[0]*camFwd[0] + dir[1]*camFwd[1] + dir[2]*camFwd[2];
+        if (dot < 0.0f) continue;
+        float angDeg = acosf(fminf(fmaxf(dot, -1.0f), 1.0f)) * 180.0f / M_PI;
+        if (angDeg > 30.0f) continue;
+        if (dist < bestDist) {
+            bestDist = dist; best = p;
+            bestYaw = atan2f(dx, dz) * 180.0f / M_PI;
+            bestPitch = -atan2f(dy, sqrtf(dx*dx + dz*dz)) * 180.0f / M_PI;
+        }
+    }
+    if (!best) return;
+    if (!g_hasAngle) {
+        Il2CppObject *ev = il2cpp_runtime_invoke(g_getEuler, (void*)camTr, NULL, NULL);
+        if (ev) {
+            float *ep = (float*)il2cpp_object_unbox(ev);
+            g_curYaw = ep[1]; g_curPitch = ep[0]; g_hasAngle = true;
+        }
+    }
+    g_curYaw = lerpAngle(g_curYaw, bestYaw, 0.35f);
+    g_curPitch = lerpAngle(g_curPitch, bestPitch, 0.35f);
+    float euler[3] = { g_curPitch, g_curYaw, 0.0f };
+    Il2CppObject *boxed = il2cpp_value_box(g_vec3Cls, euler);
+    void *params[1] = { boxed };
+    il2cpp_runtime_invoke(g_setEuler, (void*)camTr, params, NULL);
+}
 EOF
 
 cat > FFESP.h <<'EOF'
@@ -281,7 +370,95 @@ EOF
 
 cat > FFESP.mm <<'EOF'
 #import "FFESP.h"
-void FFESPTick(void) {}
+#import "FFBarbosa.h"
+#import "FFConfig.h"
+#import "FFIL2CPP.h"
+#import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
+#import <math.h>
+
+@interface FFESPView : UIView
+@end
+@implementation FFESPView
+- (void)drawRect:(CGRect)rect {
+    CGContextRef ctx = UIGraphicsGetCurrentContext();
+    if (!ctx) return;
+    uintptr_t local = FFBarbosaLocalPlayer();
+    if (!local) return;
+    uintptr_t camTr = FFBarbosaMainCamera(local);
+    if (!camTr) return;
+    Il2CppClass *trCls = FFClass("UnityEngine", "Transform");
+    const Il2CppMethod *getPos = il2cpp_class_get_method_from_name(trCls, "get_position", 0);
+    const Il2CppMethod *getFwd = il2cpp_class_get_method_from_name(trCls, "get_forward", 0);
+    if (!getPos || !getFwd) return;
+    Il2CppObject *pv = il2cpp_runtime_invoke(getPos, (void*)camTr, NULL, NULL);
+    Il2CppObject *fv = il2cpp_runtime_invoke(getFwd, (void*)camTr, NULL, NULL);
+    if (!pv || !fv) return;
+    float *cp = (float*)il2cpp_object_unbox(pv);
+    float *cf = (float*)il2cpp_object_unbox(fv);
+    uintptr_t players[128]; int count = 0;
+    FFBarbosaGetPlayers(players, &count, 128);
+    float W = rect.size.width, H = rect.size.height;
+    float fov = 90.0f * M_PI / 180.0f;
+    float focal = (H / 2.0f) / tanf(fov / 2.0f);
+    CGContextSetLineWidth(ctx, 1.5);
+    for (int i = 0; i < count; i++) {
+        uintptr_t p = players[i];
+        if (p == local) continue;
+        int hp = FFBarbosaGetHP(p);
+        int maxhp = FFBarbosaGetMaxHP(p);
+        if (hp <= 0) continue;
+        float pos[3]; FFBarbosaGetPos(p, pos);
+        float dx = pos[0] - cp[0], dy = pos[1] - cp[1], dz = pos[2] - cp[2];
+        float right[3] = { cf[2], 0, -cf[0] };
+        float rlen = sqrtf(right[0]*right[0] + right[2]*right[2]);
+        if (rlen < 1e-4f) continue;
+        right[0] /= rlen; right[2] /= rlen;
+        float up[3] = { cf[1]*right[2]-cf[2]*right[1],
+                        cf[2]*right[0]-cf[0]*right[2],
+                        cf[0]*right[1]-cf[1]*right[0] };
+        float camDist = dx*cf[0] + dy*cf[1] + dz*cf[2];
+        if (camDist <= 0.1f) continue;
+        float x = dx*right[0] + dy*right[1] + dz*right[2];
+        float y = dx*up[0] + dy*up[1] + dz*up[2];
+        float sx = W/2 + (x / camDist) * focal;
+        float sy = H/2 - (y / camDist) * focal;
+        float boxH = (2.0f / camDist) * focal;
+        float boxW = boxH * 0.5f;
+        CGContextSetStrokeColorWithColor(ctx, [UIColor redColor].CGColor);
+        CGContextStrokeRect(ctx, CGRectMake(sx - boxW/2, sy - boxH, boxW, boxH));
+        float hpRatio = (float)hp / (float)maxhp;
+        CGContextSetFillColorWithColor(ctx, [UIColor greenColor].CGColor);
+        CGContextFillRect(ctx, CGRectMake(sx - boxW/2 - 4, sy - boxH*(1-hpRatio), 2, boxH*hpRatio));
+    }
+}
+@end
+static UIWindow *g_espWin;
+static UIWindowScene *activeScene(void) {
+    for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
+        if ([s isKindOfClass:[UIWindowScene class]] &&
+            s.activationState == UISceneActivationStateForegroundActive) {
+            return (UIWindowScene *)s;
+        }
+    }
+    return nil;
+}
+void FFESPTick(void) {
+    if (!g_espWin) {
+        UIWindowScene *scene = activeScene();
+        if (!scene) return;
+        g_espWin = [[UIWindow alloc] initWithWindowScene:scene];
+        g_espWin.windowLevel = UIWindowLevelAlert + 1;
+        g_espWin.userInteractionEnabled = NO;
+        g_espWin.backgroundColor = [UIColor clearColor];
+        g_espWin.rootViewController = [UIViewController new];
+        g_espWin.rootViewController.view = [FFESPView new];
+        g_espWin.hidden = YES;
+    }
+    if (![FFConfig shared].espEnabled) { g_espWin.hidden = YES; return; }
+    g_espWin.hidden = NO;
+    [g_espWin.rootViewController.view setNeedsDisplay];
+}
 EOF
 
 cat > FFMenu.h <<'EOF'
@@ -291,16 +468,20 @@ EOF
 
 cat > FFMenu.mm <<'EOF'
 #import "FFMenu.h"
-void FFShowMenu(void) {}
-EOF
+#import "FFConfig.h"
+#import <UIKit/UIKit.h>
 
-cat > Tweak.xm <<'EOF'
-#import <Foundation/Foundation.h>
-
-__attribute__((constructor))
-static void ff_loaded(void) {
-    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/ff_loaded.txt"];
-    [@"loaded" writeToFile:path atomically:YES encoding:NSUTF8StringEncoding error:nil];
-    NSLog(@"[ffmenu] dylib loaded");
-}
-EOF
+@interface FFMenuVC : UIViewController
+@end
+@implementation FFMenuVC
+- (void)viewDidLoad {
+    [super viewDidLoad];
+    self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.65];
+    UIStackView *st = [[UIStackView alloc] initWithFrame:CGRectInset(self.view.bounds, 24, 60)];
+    st.axis = UILayoutConstraintAxisVertical;
+    st.spacing = 14;
+    [self.view addSubview:st];
+    UILabel *t = [UILabel new];
+    t.text = @"FF Menu";
+    t.textColor = [UIColor whiteColor];
+    t.font = [UIFont bold
