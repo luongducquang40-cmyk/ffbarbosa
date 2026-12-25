@@ -465,7 +465,6 @@ cat > FFMenu.h <<'EOF'
 #pragma once
 void FFShowMenu(void);
 EOF
-
 cat > FFMenu.mm <<'EOF'
 #import "FFMenu.h"
 #import "FFConfig.h"
@@ -484,4 +483,130 @@ cat > FFMenu.mm <<'EOF'
     UILabel *t = [UILabel new];
     t.text = @"FF Menu";
     t.textColor = [UIColor whiteColor];
-    t.font = [UIFont bold
+    t.font = [UIFont boldSystemFontOfSize:20];
+    [st addArrangedSubview:t];
+
+    NSArray<NSString *> *titles = @[@"ESP", @"Aim"];
+    NSArray<NSNumber *> *tags = @[@0, @1];
+    for (NSUInteger i = 0; i < titles.count; i++) {
+        UIStackView *row = [[UIStackView alloc] init];
+        row.axis = UILayoutConstraintAxisHorizontal;
+        row.spacing = 10;
+        UILabel *l = [UILabel new];
+        l.text = titles[i];
+        l.textColor = [UIColor whiteColor];
+        [row addArrangedSubview:l];
+        UISwitch *sw = [UISwitch new];
+        sw.tag = tags[i].integerValue;
+        if (sw.tag == 0) sw.on = [FFConfig shared].espEnabled;
+        else sw.on = [FFConfig shared].aimEnabled;
+        [sw addAction:[UIAction actionWithHandler:^(__kindof UIAction *a) {
+            UISwitch *s = (UISwitch *)a.sender;
+            if (s.tag == 0) [FFConfig shared].espEnabled = s.on;
+            else [FFConfig shared].aimEnabled = s.on;
+        }] forControlEvents:UIControlEventValueChanged];
+        [row addArrangedSubview:sw];
+        [st addArrangedSubview:row];
+    }
+}
+@end
+
+static UIWindow *g_menuWin;
+static UIWindowScene *menuScene(void) {
+    for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
+        if ([s isKindOfClass:[UIWindowScene class]] &&
+            s.activationState == UISceneActivationStateForegroundActive) {
+            return (UIWindowScene *)s;
+        }
+    }
+    return nil;
+}
+
+void FFShowMenu(void) {
+    dispatch_async(dispatch_get_main_queue(), ^{
+        if (g_menuWin) { g_menuWin.hidden = !g_menuWin.hidden; return; }
+        UIWindowScene *scene = menuScene();
+        if (!scene) return;
+        g_menuWin = [[UIWindow alloc] initWithWindowScene:scene];
+        g_menuWin.windowLevel = UIWindowLevelAlert + 2;
+        g_menuWin.backgroundColor = [UIColor clearColor];
+        g_menuWin.rootViewController = [FFMenuVC new];
+        g_menuWin.hidden = NO;
+    });
+}
+EOF
+
+cat > Tweak.xm <<'EOF'
+#import <substrate.h>
+#import <UIKit/UIKit.h>
+#import <Foundation/Foundation.h>
+#import <QuartzCore/QuartzCore.h>
+#import "FFMenu.h"
+#import "FFConfig.h"
+#import "FFBarbosa.h"
+#import "FFAim.h"
+#import "FFESP.h"
+
+static bool g_inited = false;
+static CADisplayLink *g_link = nil;
+
+@interface FFTickProxy : NSObject
+- (void)tick;
+@end
+@implementation FFTickProxy
+- (void)tick {
+    if (!g_inited) return;
+    FFAimTick();
+    FFESPTick();
+}
+@end
+static FFTickProxy *g_proxy = nil;
+
+static void FFInitIfReady(void) {
+    if (g_inited) return;
+    if (!FFIL2CPPReady()) return;
+    FFBarbosaInit();
+    g_inited = true;
+    g_proxy = [FFTickProxy new];
+    g_link = [CADisplayLink displayLinkWithTarget:g_proxy
+                                         selector:@selector(tick)];
+    [g_link addToRunLoop:[NSRunLoop mainRunLoop] forMode:NSRunLoopCommonModes];
+    NSLog(@"[ffmenu] initialized");
+}
+
+%hook UIWindow
+- (void)sendEvent:(UIEvent *)event {
+    NSSet *touches = [event allTouches];
+    if (event.type == UIEventTypeTouches && touches.count == 3) {
+        UITouch *t = [touches anyObject];
+        if (t.phase == UITouchPhaseBegan) {
+            static CFAbsoluteTime last = 0;
+            CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
+            if (now - last > 0.5) {
+                last = now;
+                FFShowMenu();
+            }
+        }
+    }
+    %orig;
+}
+%end
+
+static void (*orig_didFinish)(id, SEL, id, id);
+static void hook_didFinish(id self, SEL _cmd, id app, id opts) {
+    orig_didFinish(self, _cmd, app, opts);
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2 * NSEC_PER_SEC),
+                   dispatch_get_main_queue(), ^{
+        FFInitIfReady();
+    });
+}
+
+%ctor {
+    Class cls = objc_getClass("UnityAppController");
+    if (cls) {
+        MSHookMessageEx(cls,
+            @selector(application:didFinishLaunchingWithOptions:),
+            (IMP)hook_didFinish, (IMP *)&orig_didFinish);
+    }
+}
+EOF
