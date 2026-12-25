@@ -300,35 +300,35 @@ cat > Tweak.xm <<'EOF'
 #import <substrate.h>
 
 static void showTest(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIWindowScene *scene = nil;
-        for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
-            if ([s isKindOfClass:[UIWindowScene class]] &&
-                s.activationState == UISceneActivationStateForegroundActive) {
-                scene = (UIWindowScene *)s; break;
-            }
+    UIWindowScene *scene = nil;
+    for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
+        if ([s isKindOfClass:[UIWindowScene class]] &&
+            s.activationState == UISceneActivationStateForegroundActive) {
+            scene = (UIWindowScene *)s; break;
         }
-        if (!scene) {
-            NSLog(@"[ffmenu] no active scene yet");
-            return;
-        }
-        UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
-        w.windowLevel = UIWindowLevelAlert + 10;
-        w.rootViewController = [UIViewController new];
-        w.hidden = NO;
-        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(40, 120, 300, 80)];
-        l.text = @"FF dylib loaded OK";
-        l.textColor = [UIColor redColor];
-        l.backgroundColor = [UIColor whiteColor];
-        l.font = [UIFont boldSystemFontOfSize:20];
-        [w.rootViewController.view addSubview:l];
-        NSLog(@"[ffmenu] test window shown");
-    });
+    }
+    if (!scene) {
+        NSLog(@"[ffmenu] no active scene yet, retry");
+        dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 1*NSEC_PER_SEC),
+            dispatch_get_main_queue(), ^{ showTest(); });
+        return;
+    }
+    UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+    w.windowLevel = UIWindowLevelAlert + 10;
+    w.rootViewController = [UIViewController new];
+    w.hidden = NO;
+    UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(40, 120, 300, 80)];
+    l.text = @"FF dylib loaded OK";
+    l.textColor = [UIColor redColor];
+    l.backgroundColor = [UIColor whiteColor];
+    l.font = [UIFont boldSystemFontOfSize:20];
+    [w.rootViewController.view addSubview:l];
+    NSLog(@"[ffmenu] test window shown");
 }
 
 %ctor {
     NSLog(@"[ffmenu] ctor loaded");
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2*NSEC_PER_SEC),
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 3*NSEC_PER_SEC),
         dispatch_get_main_queue(), ^{ showTest(); });
 }
 EOF
