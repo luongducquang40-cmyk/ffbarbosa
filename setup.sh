@@ -72,10 +72,16 @@ extern "C" {
     Il2CppObject* il2cpp_value_box(Il2CppClass*, void*);
 }
 
+#ifdef __cplusplus
+extern "C" {
+#endif
 uintptr_t FFUnityBase(void);
 bool FFIL2CPPReady(void);
 Il2CppClass* FFClass(const char *ns, const char *name);
 size_t FFFieldOffset(Il2CppClass *klass, const char *field);
+#ifdef __cplusplus
+}
+#endif
 EOF
 
 cat > FFIL2CPP.mm <<'EOF'
@@ -151,6 +157,10 @@ cat > FFBarbosa.h <<'EOF'
 #pragma once
 #include <cstdint>
 
+#ifdef __cplusplus
+extern "C" {
+#endif
+
 void FFBarbosaInit(void);
 uintptr_t FFBarbosaCurrentMatch(void);
 uintptr_t FFBarbosaLocalPlayer(void);
@@ -160,6 +170,10 @@ int FFBarbosaGetMaxHP(uintptr_t player);
 uintptr_t FFBarbosaTransform(uintptr_t entity);
 void FFBarbosaGetPos(uintptr_t entity, float out[3]);
 uintptr_t FFBarbosaMainCamera(uintptr_t localPlayer);
+
+#ifdef __cplusplus
+}
+#endif
 EOF
 
 cat > FFBarbosa.mm <<'EOF'
@@ -266,7 +280,13 @@ EOF
 
 cat > FFAim.h <<'EOF'
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 void FFAimTick(void);
+#ifdef __cplusplus
+}
+#endif
 EOF
 
 cat > FFAim.mm <<'EOF'
@@ -365,7 +385,13 @@ EOF
 
 cat > FFESP.h <<'EOF'
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 void FFESPTick(void);
+#ifdef __cplusplus
+}
+#endif
 EOF
 
 cat > FFESP.mm <<'EOF'
@@ -463,7 +489,13 @@ EOF
 
 cat > FFMenu.h <<'EOF'
 #pragma once
+#ifdef __cplusplus
+extern "C" {
+#endif
 void FFShowMenu(void);
+#ifdef __cplusplus
+}
+#endif
 EOF
 cat > FFMenu.mm <<'EOF'
 #import "FFMenu.h"
@@ -541,6 +573,7 @@ cat > Tweak.xm <<'EOF'
 #import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import <QuartzCore/QuartzCore.h>
+#import "FFIL2CPP.h"
 #import "FFMenu.h"
 #import "FFConfig.h"
 #import "FFBarbosa.h"
