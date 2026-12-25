@@ -105,10 +105,11 @@ bool FFIL2CPPReady(void) {
 }
 
 Il2CppClass* FFClass(const char *ns, const char *name) {
+    size_t count = 0;
     const Il2CppAssembly *const *assemblies =
-        il2cpp_domain_get_assemblies(il2cpp_domain_get(), NULL);
+        il2cpp_domain_get_assemblies(il2cpp_domain_get(), &count);
     if (!assemblies) return NULL;
-    for (size_t i = 0; assemblies[i]; i++) {
+    for (size_t i = 0; i < count && assemblies[i]; i++) {
         Il2CppImage *img = il2cpp_assembly_get_image(assemblies[i]);
         Il2CppClass *k = il2cpp_class_from_name(img, ns, name);
         if (k) return k;
@@ -270,60 +271,7 @@ EOF
 
 cat > FFAim.mm <<'EOF'
 #import "FFAim.h"
-#import "FFBarbosa.h"
-#import "FFConfig.h"
-#import "FFIL2CPP.h"
-#import <Foundation/Foundation.h>
-#import <math.h>
-
-static const Il2CppMethod *g_getPos;
-
-static void ensureMethods(void) {
-    if (g_getPos) return;
-    Il2CppClass *trCls = FFClass("UnityEngine", "Transform");
-    if (!trCls) return;
-    g_getPos = il2cpp_class_get_method_from_name(trCls, "get_position", 0);
-}
-
-void FFAimTick(void) {
-    if (![FFConfig shared].aimEnabled) return;
-    ensureMethods();
-    uintptr_t local = FFBarbosaLocalPlayer();
-    if (!local) return;
-    uintptr_t camTr = FFBarbosaMainCamera(local);
-    if (!camTr) return;
-
-    uintptr_t players[128]; int count = 0;
-    FFBarbosaGetPlayers(players, &count, 128);
-
-    float bestDist = 1e9f; uintptr_t best = 0;
-    float camPos[3] = {0,0,0};
-    if (g_getPos) {
-        Il2CppObject *pv = il2cpp_runtime_invoke(g_getPos, (void*)camTr, NULL, NULL);
-        if (pv) {
-            float *cp = (float*)il2cpp_object_unbox(pv);
-            camPos[0]=cp[0]; camPos[1]=cp[1]; camPos[2]=cp[2];
-        }
-    }
-    for (int i = 0; i < count; i++) {
-        uintptr_t p = players[i];
-        if (p == local) continue;
-        if (FFBarbosaGetHP(p) <= 0) continue;
-        float pos[3]; FFBarbosaGetPos(p, pos);
-        float dx = pos[0]-camPos[0], dy = pos[1]-camPos[1], dz = pos[2]-camPos[2];
-        float d = dx*dx + dy*dy + dz*dz;
-        if (d < bestDist) { bestDist = d; best = p; }
-    }
-    if (!best) return;
-    float epos[3]; FFBarbosaGetPos(best, epos);
-    float dx = epos[0]-camPos[0], dy = epos[1]-camPos[1], dz = epos[2]-camPos[2];
-    float yaw = atan2f(dx, dz) * 180.0f / M_PI;
-    float pitch = -atan2f(dy, sqrtf(dx*dx+dz*dz)) * 180.0f / M_PI;
-    static int tick = 0;
-    if ((tick++ % 30) == 0)
-        NSLog(@"[ffmenu] aim target=0x%lx yaw=%.1f pitch=%.1f dist=%.1f",
-              (unsigned long)best, yaw, pitch, sqrtf(bestDist));
-}
+void FFAimTick(void) {}
 EOF
 
 cat > FFESP.h <<'EOF'
@@ -333,102 +281,7 @@ EOF
 
 cat > FFESP.mm <<'EOF'
 #import "FFESP.h"
-#import "FFBarbosa.h"
-#import "FFConfig.h"
-#import "FFIL2CPP.h"
-#import <UIKit/UIKit.h>
-#import <QuartzCore/QuartzCore.h>
-#import <math.h>
-
-@interface FFESPView : UIView
-@end
-
-@implementation FFESPView
-- (void)drawRect:(CGRect)rect {
-    CGContextRef ctx = UIGraphicsGetCurrentContext();
-    if (!ctx) return;
-    uintptr_t local = FFBarbosaLocalPlayer();
-    if (!local) return;
-    uintptr_t camTr = FFBarbosaMainCamera(local);
-    if (!camTr) return;
-
-    Il2CppClass *trCls = FFClass("UnityEngine", "Transform");
-    const Il2CppMethod *getPos = il2cpp_class_get_method_from_name(trCls, "get_position", 0);
-    const Il2CppMethod *getFwd = il2cpp_class_get_method_from_name(trCls, "get_forward", 0);
-    if (!getPos || !getFwd) return;
-    Il2CppObject *pv = il2cpp_runtime_invoke(getPos, (void*)camTr, NULL, NULL);
-    Il2CppObject *fv = il2cpp_runtime_invoke(getFwd, (void*)camTr, NULL, NULL);
-    if (!pv || !fv) return;
-    float *cp = (float*)il2cpp_object_unbox(pv);
-    float *cf = (float*)il2cpp_object_unbox(fv);
-
-    uintptr_t players[128]; int count = 0;
-    FFBarbosaGetPlayers(players, &count, 128);
-    float W = rect.size.width, H = rect.size.height;
-    float fov = 90.0f * M_PI / 180.0f;
-    float focal = (H / 2.0f) / tanf(fov / 2.0f);
-
-    CGContextSetLineWidth(ctx, 1.5);
-    for (int i = 0; i < count; i++) {
-        uintptr_t p = players[i];
-        if (p == local) continue;
-        int hp = FFBarbosaGetHP(p);
-        int maxhp = FFBarbosaGetMaxHP(p);
-        if (hp <= 0) continue;
-        float pos[3]; FFBarbosaGetPos(p, pos);
-        float dx = pos[0] - cp[0], dy = pos[1] - cp[1], dz = pos[2] - cp[2];
-        float right[3] = { cf[2], 0, -cf[0] };
-        float rlen = sqrtf(right[0]*right[0] + right[2]*right[2]);
-        if (rlen < 1e-4f) continue;
-        right[0] /= rlen; right[2] /= rlen;
-        float up[3] = { cf[1]*right[2]-cf[2]*right[1],
-                        cf[2]*right[0]-cf[0]*right[2],
-                        cf[0]*right[1]-cf[1]*right[0] };
-        float camDist = dx*cf[0] + dy*cf[1] + dz*cf[2];
-        if (camDist <= 0.1f) continue;
-        float x = dx*right[0] + dy*right[1] + dz*right[2];
-        float y = dx*up[0] + dy*up[1] + dz*up[2];
-        float sx = W/2 + (x / camDist) * focal;
-        float sy = H/2 - (y / camDist) * focal;
-        float boxH = (2.0f / camDist) * focal;
-        float boxW = boxH * 0.5f;
-
-        CGContextSetStrokeColorWithColor(ctx, [UIColor redColor].CGColor);
-        CGContextStrokeRect(ctx, CGRectMake(sx - boxW/2, sy - boxH, boxW, boxH));
-        float hpRatio = (float)hp / (float)maxhp;
-        CGContextSetFillColorWithColor(ctx, [UIColor greenColor].CGColor);
-        CGContextFillRect(ctx, CGRectMake(sx - boxW/2 - 4, sy - boxH*(1-hpRatio), 2, boxH*hpRatio));
-    }
-}
-@end
-
-static UIWindow *g_espWin;
-static UIWindowScene *activeScene(void) {
-    for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
-        if ([s isKindOfClass:[UIWindowScene class]] &&
-            s.activationState == UISceneActivationStateForegroundActive) {
-            return (UIWindowScene *)s;
-        }
-    }
-    return nil;
-}
-
-void FFESPTick(void) {
-    if (!g_espWin) {
-        UIWindowScene *scene = activeScene();
-        if (!scene) return;
-        g_espWin = [[UIWindow alloc] initWithWindowScene:scene];
-        g_espWin.windowLevel = UIWindowLevelAlert + 1;
-        g_espWin.userInteractionEnabled = NO;
-        g_espWin.backgroundColor = [UIColor clearColor];
-        g_espWin.rootViewController = [UIViewController new];
-        g_espWin.rootViewController.view = [FFESPView new];
-        g_espWin.hidden = YES;
-    }
-    if (![FFConfig shared].espEnabled) { g_espWin.hidden = YES; return; }
-    g_espWin.hidden = NO;
-    [g_espWin.rootViewController.view setNeedsDisplay];
-}
+void FFESPTick(void) {}
 EOF
 
 cat > FFMenu.h <<'EOF'
@@ -438,124 +291,44 @@ EOF
 
 cat > FFMenu.mm <<'EOF'
 #import "FFMenu.h"
-#import "FFConfig.h"
-#import <UIKit/UIKit.h>
-
-@interface FFMenuVC : UIViewController
-@end
-@implementation FFMenuVC
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.65];
-    UIStackView *st = [[UIStackView alloc] initWithFrame:CGRectInset(self.view.bounds, 24, 60)];
-    st.axis = UILayoutConstraintAxisVertical;
-    st.spacing = 14;
-    [self.view addSubview:st];
-
-    UILabel *t = [UILabel new];
-    t.text = @"FF Menu";
-    t.textColor = [UIColor whiteColor];
-    t.font = [UIFont boldSystemFontOfSize:24];
-    [st addArrangedSubview:t];
-
-    [st addArrangedSubview:[self row:@"ESP" value:[FFConfig shared].espEnabled action:@selector(toggleESP:)]];
-    [st addArrangedSubview:[self row:@"Aimbot" value:[FFConfig shared].aimEnabled action:@selector(toggleAim:)]];
-
-    UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
-    [close setTitle:@"Đóng" forState:UIControlStateNormal];
-    [close addTarget:self action:@selector(closeTap) forControlEvents:UIControlEventTouchUpInside];
-    [st addArrangedSubview:close];
-}
-
-- (UIStackView*)row:(NSString*)label value:(BOOL)on action:(SEL)sel {
-    UIStackView *r = [[UIStackView alloc] init];
-    r.axis = UILayoutConstraintAxisHorizontal;
-    r.spacing = 12;
-    UILabel *l = [UILabel new];
-    l.text = label;
-    l.textColor = [UIColor whiteColor];
-    UISwitch *s = [UISwitch new];
-    s.on = on;
-    [s addTarget:self action:sel forControlEvents:UIControlEventValueChanged];
-    [r addArrangedSubview:l];
-    [r addArrangedSubview:s];
-    return r;
-}
-- (void)toggleESP:(UISwitch*)s { [FFConfig shared].espEnabled = s.on; }
-- (void)toggleAim:(UISwitch*)s { [FFConfig shared].aimEnabled = s.on; }
-- (void)closeTap { [self dismissViewControllerAnimated:YES completion:nil]; }
-@end
-
-static UIWindowScene *menuScene(void) {
-    for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
-        if ([s isKindOfClass:[UIWindowScene class]] &&
-            s.activationState == UISceneActivationStateForegroundActive) {
-            return (UIWindowScene *)s;
-        }
-    }
-    return nil;
-}
-
-static int g_menuRetry = 0;
-void FFShowMenu(void) {
-    dispatch_async(dispatch_get_main_queue(), ^{
-        UIWindowScene *scene = menuScene();
-        if (!scene) {
-            if (g_menuRetry++ < 30)
-                dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
-                               dispatch_get_main_queue(), ^{ FFShowMenu(); });
-            return;
-        }
-        UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
-        w.windowLevel = UIWindowLevelAlert + 2;
-        FFMenuVC *vc = [FFMenuVC new];
-        vc.modalPresentationStyle = UIModalPresentationOverFullScreen;
-        w.rootViewController = vc;
-        w.hidden = NO;
-        UIWindow *keyWin = nil;
-        for (UIWindow *win in scene.windows) {
-            if (win.isKeyWindow) { keyWin = win; break; }
-        }
-        if (!keyWin) keyWin = scene.windows.firstObject;
-        if (!keyWin || !keyWin.rootViewController) return;
-        [keyWin.rootViewController presentViewController:vc animated:NO completion:nil];
-    });
-}
+void FFShowMenu(void) {}
 EOF
 
 cat > Tweak.xm <<'EOF'
-#import "FFBarbosa.h"
-#import "FFESP.h"
-#import "FFAim.h"
-#import "FFMenu.h"
-#import "FFIL2CPP.h"
+#import <UIKit/UIKit.h>
 #import <Foundation/Foundation.h>
 #import <substrate.h>
 
-static void boot(void) {
-    for (int i = 0; i < 240 && !FFIL2CPPReady(); i++) usleep(250000);
-    if (!FFIL2CPPReady()) {
-        NSLog(@"[ffmenu] IL2CPP not ready");
-        return;
-    }
-    usleep(1500000);
-    FFBarbosaInit();
-    FFShowMenu();
+static void showTest(void) {
     dispatch_async(dispatch_get_main_queue(), ^{
-        [NSTimer scheduledTimerWithTimeInterval:1.0/60.0 repeats:YES block:^(NSTimer *t) {
-            FFESPTick();
-        }];
-    });
-    dispatch_async(dispatch_get_global_queue(0, 0), ^{
-        while (1) {
-            @autoreleasepool { FFAimTick(); }
-            usleep(16666);
+        UIWindowScene *scene = nil;
+        for (UIScene *s in [UIApplication sharedApplication].connectedScenes) {
+            if ([s isKindOfClass:[UIWindowScene class]] &&
+                s.activationState == UISceneActivationStateForegroundActive) {
+                scene = (UIWindowScene *)s; break;
+            }
         }
+        if (!scene) {
+            NSLog(@"[ffmenu] no active scene yet");
+            return;
+        }
+        UIWindow *w = [[UIWindow alloc] initWithWindowScene:scene];
+        w.windowLevel = UIWindowLevelAlert + 10;
+        w.rootViewController = [UIViewController new];
+        w.hidden = NO;
+        UILabel *l = [[UILabel alloc] initWithFrame:CGRectMake(40, 120, 300, 80)];
+        l.text = @"FF dylib loaded OK";
+        l.textColor = [UIColor redColor];
+        l.backgroundColor = [UIColor whiteColor];
+        l.font = [UIFont boldSystemFontOfSize:20];
+        [w.rootViewController.view addSubview:l];
+        NSLog(@"[ffmenu] test window shown");
     });
 }
 
 %ctor {
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 4*NSEC_PER_SEC),
-        dispatch_get_main_queue(), ^{ boot(); });
+    NSLog(@"[ffmenu] ctor loaded");
+    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, 2*NSEC_PER_SEC),
+        dispatch_get_main_queue(), ^{ showTest(); });
 }
 EOF
