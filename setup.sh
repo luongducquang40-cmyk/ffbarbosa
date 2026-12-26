@@ -305,20 +305,6 @@ static bool il2cppStringContains(void* s, const char* needle) {
     return false;
 }
 
-typedef void (*InvokeFn)(void* self, void* buffer, int data_offset, int data_size, int error_code, void* extra);
-static InvokeFn g_origInvoke = NULL;
-
-static void my_Invoke(void* self, void* buffer, int data_offset, int data_size, int error_code, void* extra) {
-    if (g_origInvoke) g_origInvoke(self, buffer, data_offset, data_size, error_code, extra);
-}
-
-typedef void (*OnDownloadedFn)(void* self, void* data, void* request_ptr, int data_size, int error_code);
-static OnDownloadedFn g_origOnDownloaded = NULL;
-
-static void my_OnDownloaded(void* self, void* data, void* request_ptr, int data_size, int error_code) {
-    if (g_origOnDownloaded) g_origOnDownloaded(self, data, request_ptr, data_size, error_code);
-}
-
 typedef void* (*SendWebRequestFn)(void* self);
 static SendWebRequestFn g_origSend = NULL;
 static const Il2CppMethod *g_getUrl = NULL;
