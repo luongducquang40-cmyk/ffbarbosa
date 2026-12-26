@@ -311,27 +311,62 @@ static void my_Invoke(void* self, void* buffer, int data_offset, int data_size, 
     if (g_origInvoke) g_origInvoke(self, buffer, data_offset, data_size, error_code, extra);
 }
 
+typedef void (*OnDownloadedFn)(void* self, void* data, void* request_ptr, int data_size, int error_code);
+static OnDownloadedFn g_origOnDownloaded = NULL;
+
+static void my_OnDownloaded(void* self, void* data, void* request_ptr, int data_size, int error_code) {
+    keylog([NSString stringWithFormat:@"OnDownloaded size=%d err=%d", data_size, error_code]);
+    if (data && data_size > 0) {
+        unsigned char *buf = (unsigned char*)data;
+        const char *needle = "BR_ACCOUNT_INVALID_ACTIVATION_CODE";
+        int nlen = (int)strlen(needle);
+        bool found = false;
+        for (int i = 0; i + nlen <= data_size; i++) {
+            if (memcmp(buf + i, needle, nlen) == 0) { found = true; break; }
+        }
+        keylog([NSString stringWithFormat:@"OnDownloaded found=%d", found]);
+        if (found) {
+            buf[0] = 'O'; buf[1] = 'K';
+            data_size = 2;
+            error_code = 0;
+        }
+    }
+    if (g_origOnDownloaded) g_origOnDownloaded(self, data, request_ptr, data_size, error_code);
+}
+
 void FFInstallKeyBypass(void) {
     keylog(@"FFInstallKeyBypass start");
+
     Il2CppClass *webCls = FFClass("FFNetwork", "FFWebRequest");
     if (!webCls) webCls = FFClass("", "FFWebRequest");
-    if (!webCls) { keylog(@"FFWebRequest NOT found"); return; }
-    keylog(@"FFWebRequest found");
-    const Il2CppMethod *begin = il2cpp_class_get_method_from_name(webCls, "BeginRequest", 3);
-    if (!begin) { keylog(@"BeginRequest NOT found"); return; }
-    const Il2CppType *pt = il2cpp_method_get_param(begin, 1);
-    if (!pt) { keylog(@"param type null"); return; }
-    Il2CppClass *cls = il2cpp_class_from_type(pt);
-    if (!cls) { keylog(@"class from type null"); return; }
-    const char *cn = il2cpp_class_get_name(cls);
-    keylog([NSString stringWithFormat:@"callback class=%s", cn ? cn : "null"]);
-    const Il2CppMethod *m = il2cpp_class_get_method_from_name(cls, "Invoke", 5);
-    if (!m) { keylog(@"Invoke NOT found"); return; }
-    keylog(@"Invoke found");
-    void **mp = (void**)m;
-    g_origInvoke = (InvokeFn)(*mp);
-    *mp = (void*)my_Invoke;
-    keylog([NSString stringWithFormat:@"hooked orig=%p", g_origInvoke]);
+    if (webCls) {
+        const Il2CppMethod *begin = il2cpp_class_get_method_from_name(webCls, "BeginRequest", 3);
+        if (begin) {
+            const Il2CppType *pt = il2cpp_method_get_param(begin, 1);
+            Il2CppClass *cls = pt ? il2cpp_class_from_type(pt) : NULL;
+            if (cls) {
+                const Il2CppMethod *m = il2cpp_class_get_method_from_name(cls, "Invoke", 5);
+                if (m) {
+                    void **mp = (void**)m;
+                    g_origInvoke = (InvokeFn)(*mp);
+                    *mp = (void*)my_Invoke;
+                    keylog([NSString stringWithFormat:@"DownloadCallBack hooked orig=%p", g_origInvoke]);
+                } else keylog(@"DownloadCallBack Invoke NOT found");
+            } else keylog(@"DownloadCallBack class NOT found");
+        } else keylog(@"BeginRequest NOT found");
+    } else keylog(@"FFWebRequest NOT found");
+
+    Il2CppClass *odCls = FFClass("FFNetwork", "OnDownloaded");
+    if (!odCls) odCls = FFClass("", "OnDownloaded");
+    if (odCls) {
+        const Il2CppMethod *odm = il2cpp_class_get_method_from_name(odCls, "Invoke", 4);
+        if (odm) {
+            void **omp = (void**)odm;
+            g_origOnDownloaded = (OnDownloadedFn)(*omp);
+            *omp = (void*)my_OnDownloaded;
+            keylog([NSString stringWithFormat:@"OnDownloaded hooked orig=%p", g_origOnDownloaded]);
+        } else keylog(@"OnDownloaded Invoke NOT found");
+    } else keylog(@"OnDownloaded class NOT found");
 }
 EOF
 
