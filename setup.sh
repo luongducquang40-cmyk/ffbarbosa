@@ -58,6 +58,7 @@ extern "C" {
     const Il2CppMethod* il2cpp_class_get_methods(Il2CppClass*, void**);
     const char* il2cpp_method_get_name(const Il2CppMethod*);
     uint32_t il2cpp_method_get_param_count(const Il2CppMethod*);
+    const Il2CppType* il2cpp_method_get_param(const Il2CppMethod*, uint32_t);
     const Il2CppType* il2cpp_method_get_return_type(const Il2CppMethod*);
     const char* il2cpp_type_get_name(const Il2CppType*);
     Il2CppClass* il2cpp_class_from_name(Il2CppImage*, const char*, const char*);
@@ -312,10 +313,18 @@ static void my_Invoke(void* self, void* buffer, int data_offset, int data_size, 
 
 void FFInstallKeyBypass(void) {
     keylog(@"FFInstallKeyBypass start");
-    Il2CppClass *cls = FFClass("FFNetwork", "DownloadCallBack");
-    if (!cls) cls = FFClass("", "DownloadCallBack");
-    if (!cls) { keylog(@"DownloadCallBack NOT found"); return; }
-    keylog(@"DownloadCallBack found");
+    Il2CppClass *webCls = FFClass("FFNetwork", "FFWebRequest");
+    if (!webCls) webCls = FFClass("", "FFWebRequest");
+    if (!webCls) { keylog(@"FFWebRequest NOT found"); return; }
+    keylog(@"FFWebRequest found");
+    const Il2CppMethod *begin = il2cpp_class_get_method_from_name(webCls, "BeginRequest", 3);
+    if (!begin) { keylog(@"BeginRequest NOT found"); return; }
+    const Il2CppType *pt = il2cpp_method_get_param(begin, 1);
+    if (!pt) { keylog(@"param type null"); return; }
+    Il2CppClass *cls = il2cpp_class_from_type(pt);
+    if (!cls) { keylog(@"class from type null"); return; }
+    const char *cn = il2cpp_class_get_name(cls);
+    keylog([NSString stringWithFormat:@"callback class=%s", cn ? cn : "null"]);
     const Il2CppMethod *m = il2cpp_class_get_method_from_name(cls, "Invoke", 5);
     if (!m) { keylog(@"Invoke NOT found"); return; }
     keylog(@"Invoke found");
@@ -540,40 +549,33 @@ cat > FFMenu.mm <<'EOF'
 - (void)viewDidLoad {
     [super viewDidLoad];
     self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
-
     UIView *panel = [[UIView alloc] initWithFrame:CGRectMake(20, 80, 300, 250)];
     panel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.85];
     panel.layer.cornerRadius = 12;
     [self.view addSubview:panel];
-
     UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 12, 260, 30)];
     title.text = @"FF Menu";
     title.textColor = [UIColor whiteColor];
     title.font = [UIFont boldSystemFontOfSize:22];
     [panel addSubview:title];
-
     UILabel *espL = [[UILabel alloc] initWithFrame:CGRectMake(16, 70, 160, 30)];
     espL.text = @"ESP";
     espL.textColor = [UIColor whiteColor];
     espL.font = [UIFont systemFontOfSize:18];
     [panel addSubview:espL];
-
     UISwitch *espS = [[UISwitch alloc] initWithFrame:CGRectMake(210, 68, 60, 30)];
     espS.on = [FFConfig shared].espEnabled;
     [espS addTarget:self action:@selector(toggleESP:) forControlEvents:UIControlEventValueChanged];
     [panel addSubview:espS];
-
     UILabel *aimL = [[UILabel alloc] initWithFrame:CGRectMake(16, 118, 160, 30)];
     aimL.text = @"Aimbot";
     aimL.textColor = [UIColor whiteColor];
     aimL.font = [UIFont systemFontOfSize:18];
     [panel addSubview:aimL];
-
     UISwitch *aimS = [[UISwitch alloc] initWithFrame:CGRectMake(210, 116, 60, 30)];
     aimS.on = [FFConfig shared].aimEnabled;
     [aimS addTarget:self action:@selector(toggleAim:) forControlEvents:UIControlEventValueChanged];
     [panel addSubview:aimS];
-
     UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
     close.frame = CGRectMake(16, 185, 120, 40);
     [close setTitle:@"Đóng" forState:UIControlStateNormal];
