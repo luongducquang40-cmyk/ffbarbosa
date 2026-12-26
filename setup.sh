@@ -264,21 +264,29 @@ uintptr_t FFBarbosaMainCamera(uintptr_t localPlayer) {
 }
 EOF
 
-cat > FFKeyBypass.h <<'EOF'
-#pragma once
-void FFInstallKeyBypass(void);
-EOF
-
 cat > FFKeyBypass.mm <<'EOF'
 #import "FFKeyBypass.h"
 #import "FFIL2CPP.h"
 #import <Foundation/Foundation.h>
 #include <string.h>
 
+static void keylog(NSString *s) {
+    NSString *path = [NSHomeDirectory() stringByAppendingPathComponent:@"Documents/ff_keylog.txt"];
+    NSFileHandle *fh = [NSFileHandle fileHandleForWritingAtPath:path];
+    if (!fh) {
+        [[NSFileManager defaultManager] createFileAtPath:path contents:nil attributes:nil];
+        fh = [NSFileHandle fileHandleForWritingAtPath:path];
+    }
+    [fh seekToEndOfFile];
+    [fh writeData:[[s stringByAppendingString:@"\n"] dataUsingEncoding:NSUTF8StringEncoding]];
+    [fh closeFile];
+}
+
 typedef void (*InvokeFn)(void* self, void* buffer, int data_offset, int data_size, int error_code, void* extra);
 static InvokeFn g_origInvoke = NULL;
 
 static void my_Invoke(void* self, void* buffer, int data_offset, int data_size, int error_code, void* extra) {
+    keylog([NSString stringWithFormat:@"Invoke called size=%d err=%d", data_size, error_code]);
     if (buffer && data_size > 0) {
         unsigned char *data = (unsigned char*)buffer + 0x20 + data_offset;
         const char *needle = "BR_ACCOUNT_INVALID_ACTIVATION_CODE";
@@ -287,6 +295,7 @@ static void my_Invoke(void* self, void* buffer, int data_offset, int data_size, 
         for (int i = 0; i + nlen <= data_size; i++) {
             if (memcmp(data + i, needle, nlen) == 0) { found = true; break; }
         }
+        keylog([NSString stringWithFormat:@"Invoke found=%d", found]);
         if (found) {
             data[0] = 'O'; data[1] = 'K';
             data_size = 2;
@@ -297,14 +306,18 @@ static void my_Invoke(void* self, void* buffer, int data_offset, int data_size, 
 }
 
 void FFInstallKeyBypass(void) {
-    Il2CppClass *cls = FFClass("", "DownloadCallBack");
-    if (!cls) { NSLog(@"[ffmenu] DownloadCallBack not found"); return; }
+    keylog(@"FFInstallKeyBypass start");
+    Il2CppClass *cls = FFClass("FFNetwork", "DownloadCallBack");
+    if (!cls) cls = FFClass("", "DownloadCallBack");
+    if (!cls) { keylog(@"DownloadCallBack NOT found"); return; }
+    keylog(@"DownloadCallBack found");
     const Il2CppMethod *m = il2cpp_class_get_method_from_name(cls, "Invoke", 5);
-    if (!m) { NSLog(@"[ffmenu] Invoke not found"); return; }
+    if (!m) { keylog(@"Invoke NOT found"); return; }
+    keylog(@"Invoke found");
     void **mp = (void**)m;
     g_origInvoke = (InvokeFn)(*mp);
     *mp = (void*)my_Invoke;
-    NSLog(@"[ffmenu] key bypass hooked Invoke orig=%p", g_origInvoke);
+    keylog([NSString stringWithFormat:@"hooked orig=%p", g_origInvoke]);
 }
 EOF
 
