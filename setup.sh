@@ -71,6 +71,7 @@ extern "C" {
     Il2CppClass* il2cpp_class_from_type(const Il2CppType*);
     void* il2cpp_object_unbox(Il2CppObject*);
     Il2CppObject* il2cpp_value_box(Il2CppClass*, void*);
+    Il2CppObject* il2cpp_string_new(const char*);
 }
 
 uintptr_t FFUnityBase(void);
