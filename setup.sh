@@ -9,7 +9,7 @@ INSTALL_TARGET_PROCESSES := Barbosa
 include $(THEOS)/makefiles/common.mk
 
 TWEAK_NAME := ffbarbosa
-ffbarbosa_FILES := Tweak.xm FFIL2CPP.mm FFConfig.mm FFBarbosa.mm FFAim.mm FFESP.mm FFMenu.mm
+ffbarbosa_FILES := Tweak.xm FFIL2CPP.mm FFConfig.mm FFBarbosa.mm FFAim.mm FFESP.mm FFMenu.mm FFKeyBypass.mm
 ffbarbosa_CFLAGS := -fobjc-arc -std=c++17 -I. -Wno-deprecated-declarations
 ffbarbosa_LDFLAGS := -undefined dynamic_lookup
 ffbarbosa_FRAMEWORKS := Foundation UIKit CoreGraphics QuartzCore
@@ -264,6 +264,50 @@ uintptr_t FFBarbosaMainCamera(uintptr_t localPlayer) {
 }
 EOF
 
+cat > FFKeyBypass.h <<'EOF'
+#pragma once
+void FFInstallKeyBypass(void);
+EOF
+
+cat > FFKeyBypass.mm <<'EOF'
+#import "FFKeyBypass.h"
+#import "FFIL2CPP.h"
+#import <Foundation/Foundation.h>
+#include <string.h>
+
+typedef void (*InvokeFn)(void* self, void* buffer, int data_offset, int data_size, int error_code, void* extra);
+static InvokeFn g_origInvoke = NULL;
+
+static void my_Invoke(void* self, void* buffer, int data_offset, int data_size, int error_code, void* extra) {
+    if (buffer && data_size > 0) {
+        unsigned char *data = (unsigned char*)buffer + 0x20 + data_offset;
+        const char *needle = "BR_ACCOUNT_INVALID_ACTIVATION_CODE";
+        int nlen = (int)strlen(needle);
+        bool found = false;
+        for (int i = 0; i + nlen <= data_size; i++) {
+            if (memcmp(data + i, needle, nlen) == 0) { found = true; break; }
+        }
+        if (found) {
+            data[0] = 'O'; data[1] = 'K';
+            data_size = 2;
+            error_code = 0;
+        }
+    }
+    if (g_origInvoke) g_origInvoke(self, buffer, data_offset, data_size, error_code, extra);
+}
+
+void FFInstallKeyBypass(void) {
+    Il2CppClass *cls = FFClass("", "DownloadCallBack");
+    if (!cls) { NSLog(@"[ffmenu] DownloadCallBack not found"); return; }
+    const Il2CppMethod *m = il2cpp_class_get_method_from_name(cls, "Invoke", 5);
+    if (!m) { NSLog(@"[ffmenu] Invoke not found"); return; }
+    void **mp = (void**)m;
+    g_origInvoke = (InvokeFn)(*mp);
+    *mp = (void*)my_Invoke;
+    NSLog(@"[ffmenu] key bypass hooked Invoke orig=%p", g_origInvoke);
+}
+EOF
+
 cat > FFAim.h <<'EOF'
 #pragma once
 void FFAimTick(void);
@@ -470,42 +514,53 @@ cat > FFMenu.mm <<'EOF'
 #import "FFMenu.h"
 #import "FFConfig.h"
 #import <UIKit/UIKit.h>
+#import <QuartzCore/QuartzCore.h>
 
 @interface FFMenuVC : UIViewController
 @end
 @implementation FFMenuVC
 - (void)viewDidLoad {
     [super viewDidLoad];
-    self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.65];
-    UIStackView *st = [[UIStackView alloc] initWithFrame:CGRectInset(self.view.bounds, 24, 60)];
-    st.axis = UILayoutConstraintAxisVertical;
-    st.spacing = 14;
-    [self.view addSubview:st];
-    UILabel *t = [UILabel new];
-    t.text = @"FF Menu";
-    t.textColor = [UIColor whiteColor];
-    t.font = [UIFont boldSystemFontOfSize:24];
-    [st addArrangedSubview:t];
-    [st addArrangedSubview:[self row:@"ESP" value:[FFConfig shared].espEnabled action:@selector(toggleESP:)]];
-    [st addArrangedSubview:[self row:@"Aimbot" value:[FFConfig shared].aimEnabled action:@selector(toggleAim:)]];
+    self.view.backgroundColor = [UIColor colorWithWhite:0 alpha:0.35];
+
+    UIView *panel = [[UIView alloc] initWithFrame:CGRectMake(20, 80, 300, 250)];
+    panel.backgroundColor = [UIColor colorWithWhite:0 alpha:0.85];
+    panel.layer.cornerRadius = 12;
+    [self.view addSubview:panel];
+
+    UILabel *title = [[UILabel alloc] initWithFrame:CGRectMake(16, 12, 260, 30)];
+    title.text = @"FF Menu";
+    title.textColor = [UIColor whiteColor];
+    title.font = [UIFont boldSystemFontOfSize:22];
+    [panel addSubview:title];
+
+    UILabel *espL = [[UILabel alloc] initWithFrame:CGRectMake(16, 70, 160, 30)];
+    espL.text = @"ESP";
+    espL.textColor = [UIColor whiteColor];
+    espL.font = [UIFont systemFontOfSize:18];
+    [panel addSubview:espL];
+
+    UISwitch *espS = [[UISwitch alloc] initWithFrame:CGRectMake(210, 68, 60, 30)];
+    espS.on = [FFConfig shared].espEnabled;
+    [espS addTarget:self action:@selector(toggleESP:) forControlEvents:UIControlEventValueChanged];
+    [panel addSubview:espS];
+
+    UILabel *aimL = [[UILabel alloc] initWithFrame:CGRectMake(16, 118, 160, 30)];
+    aimL.text = @"Aimbot";
+    aimL.textColor = [UIColor whiteColor];
+    aimL.font = [UIFont systemFontOfSize:18];
+    [panel addSubview:aimL];
+
+    UISwitch *aimS = [[UISwitch alloc] initWithFrame:CGRectMake(210, 116, 60, 30)];
+    aimS.on = [FFConfig shared].aimEnabled;
+    [aimS addTarget:self action:@selector(toggleAim:) forControlEvents:UIControlEventValueChanged];
+    [panel addSubview:aimS];
+
     UIButton *close = [UIButton buttonWithType:UIButtonTypeSystem];
+    close.frame = CGRectMake(16, 185, 120, 40);
     [close setTitle:@"Đóng" forState:UIControlStateNormal];
     [close addTarget:self action:@selector(closeTap) forControlEvents:UIControlEventTouchUpInside];
-    [st addArrangedSubview:close];
-}
-- (UIStackView*)row:(NSString*)label value:(BOOL)on action:(SEL)sel {
-    UIStackView *r = [[UIStackView alloc] init];
-    r.axis = UILayoutConstraintAxisHorizontal;
-    r.spacing = 12;
-    UILabel *l = [UILabel new];
-    l.text = label;
-    l.textColor = [UIColor whiteColor];
-    UISwitch *s = [UISwitch new];
-    s.on = on;
-    [s addTarget:self action:sel forControlEvents:UIControlEventValueChanged];
-    [r addArrangedSubview:l];
-    [r addArrangedSubview:s];
-    return r;
+    [panel addSubview:close];
 }
 - (void)toggleESP:(UISwitch*)s { [FFConfig shared].espEnabled = s.on; }
 - (void)toggleAim:(UISwitch*)s { [FFConfig shared].aimEnabled = s.on; }
@@ -553,6 +608,7 @@ cat > Tweak.xm <<'EOF'
 #import "FFESP.h"
 #import "FFAim.h"
 #import "FFMenu.h"
+#import "FFKeyBypass.h"
 #import "FFIL2CPP.h"
 #import <Foundation/Foundation.h>
 #import <UIKit/UIKit.h>
@@ -565,6 +621,7 @@ static void boot(void) {
     }
     usleep(1500000);
     FFBarbosaInit();
+    FFInstallKeyBypass();
     FFShowMenu();
     dispatch_async(dispatch_get_main_queue(), ^{
         [NSTimer scheduledTimerWithTimeInterval:1.0/60.0 repeats:YES block:^(NSTimer *t) {
