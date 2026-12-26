@@ -264,7 +264,10 @@ uintptr_t FFBarbosaMainCamera(uintptr_t localPlayer) {
     return *(uintptr_t *)(localPlayer + 0x3E8);
 }
 EOF
-
+cat > FFKeyBypass.h <<'EOF'
+#pragma once
+void FFInstallKeyBypass(void);
+EOF
 cat > FFKeyBypass.mm <<'EOF'
 #import "FFKeyBypass.h"
 #import "FFIL2CPP.h"
