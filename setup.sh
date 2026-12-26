@@ -354,17 +354,24 @@ void FFInstallKeyBypass(void) {
         } else keylog(@"BeginRequest NOT found");
     } else keylog(@"FFWebRequest NOT found");
 
-    Il2CppClass *odCls = FFClass("FFNetwork", "OnDownloaded");
-    if (!odCls) odCls = FFClass("", "OnDownloaded");
-    if (odCls) {
-        const Il2CppMethod *odm = il2cpp_class_get_method_from_name(odCls, "Invoke", 4);
-        if (odm) {
-            void **omp = (void**)odm;
-            g_origOnDownloaded = (OnDownloadedFn)(*omp);
-            *omp = (void*)my_OnDownloaded;
-            keylog([NSString stringWithFormat:@"OnDownloaded hooked orig=%p", g_origOnDownloaded]);
-        } else keylog(@"OnDownloaded Invoke NOT found");
-    } else keylog(@"OnDownloaded class NOT found");
+    Il2CppClass *wrCls = FFClass("FFNetwork", "FFWebRequestWrapper");
+    if (!wrCls) wrCls = FFClass("", "FFWebRequestWrapper");
+    if (wrCls) {
+        const Il2CppMethod *rw = il2cpp_class_get_method_from_name(wrCls, "RequestWebDownload", 4);
+        if (rw) {
+            const Il2CppType *odpt = il2cpp_method_get_param(rw, 3);
+            Il2CppClass *odCls = odpt ? il2cpp_class_from_type(odpt) : NULL;
+            if (odCls) {
+                const Il2CppMethod *odm = il2cpp_class_get_method_from_name(odCls, "Invoke", 4);
+                if (odm) {
+                    void **omp = (void**)odm;
+                    g_origOnDownloaded = (OnDownloadedFn)(*omp);
+                    *omp = (void*)my_OnDownloaded;
+                    keylog([NSString stringWithFormat:@"OnDownloaded hooked orig=%p", g_origOnDownloaded]);
+                } else keylog(@"OnDownloaded Invoke NOT found");
+            } else keylog(@"OnDownloaded class NOT found");
+        } else keylog(@"RequestWebDownload NOT found");
+    } else keylog(@"FFWebRequestWrapper NOT found");
 }
 EOF
 
